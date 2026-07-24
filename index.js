@@ -6,27 +6,42 @@ const client = new Client({
   ]
 });
 
-client.once('clientReady', () => {
+const jailRoleId = '1530056022826287244';
+const jailLogsChannelId = '1530057603957395589';
+
+const jailedUsers = new Set();
+
+client.once('clientReady', async () => {
   console.log(`Logged in as ${client.user.tag}`);
+
+  // Rebuild jailed-users state from actual server data on every boot
+  for (const guild of client.guilds.cache.values()) {
+    await guild.members.fetch();
+    for (const member of guild.members.cache.values()) {
+      if (member.roles.cache.has(jailRoleId)) {
+        jailedUsers.add(member.id);
+      }
+    }
+    console.log(`Cached ${guild.members.cache.size} members in ${guild.name}, ${jailedUsers.size} currently jailed`);
+  }
 });
 
 client.on('guildMemberUpdate', async (oldMember, newMember) => {
-  const jailRoleId = '1530056022826287244';
-  const jailLogsChannelId = '1530057603957395589';
+  const isJailedNow = newMember.roles.cache.has(jailRoleId);
+  const wasJailedBefore = jailedUsers.has(newMember.id);
 
-  const hadRole = oldMember.roles.cache.has(jailRoleId);
-  const hasRole = newMember.roles.cache.has(jailRoleId);
+  console.log(`[check] ${newMember.user.tag} | wasJailedBefore=${wasJailedBefore} isJailedNow=${isJailedNow}`);
 
-  // diagnostic log - remove once this is working
-  console.log(`[guildMemberUpdate] ${newMember.user.tag} | hadRole=${hadRole} hasRole=${hasRole}`);
-
-  if (!hadRole && hasRole) {
+  if (!wasJailedBefore && isJailedNow) {
+    jailedUsers.add(newMember.id);
     console.log(`[jail detected] sending message for ${newMember.user.tag}`);
+
     const channel = newMember.guild.channels.cache.get(jailLogsChannelId);
     if (!channel) {
-      console.error(`[error] channel ${jailLogsChannelId} not found in cache`);
+      console.error(`[error] channel ${jailLogsChannelId} not found`);
       return;
     }
+
     try {
       await channel.send({
         content: `<@${newMember.id}>`,
@@ -41,6 +56,10 @@ client.on('guildMemberUpdate', async (oldMember, newMember) => {
     } catch (err) {
       console.error(`[send error]`, err);
     }
+
+  } else if (wasJailedBefore && !isJailedNow) {
+    jailedUsers.delete(newMember.id);
+    console.log(`[unjailed] ${newMember.user.tag}`);
   }
 });
 
